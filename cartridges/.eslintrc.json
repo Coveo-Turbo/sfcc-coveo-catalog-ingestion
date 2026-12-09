@@ -1,0 +1,7 @@
+{
+  "globals": {
+    "request": false,
+    "Packages": false,
+    "java": false
+  }
+}
