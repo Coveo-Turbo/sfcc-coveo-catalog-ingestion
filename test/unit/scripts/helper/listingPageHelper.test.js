@@ -94,6 +94,24 @@ function createCategory(id, displayName, children, online) {
     };
 }
 
+// Overridden per test to emulate the SFCC URL rules of a given instance.
+var platformUrlResolver = null;
+
+function createUrlUtils() {
+    return {
+        url: function (action, parameterName, parameterValue) {
+            assert.strictEqual(action, 'Search-Show');
+            assert.strictEqual(parameterName, 'cgid');
+
+            if (!platformUrlResolver) {
+                return '/' + parameterValue;
+            }
+
+            return platformUrlResolver(parameterValue, currentLocale);
+        }
+    };
+}
+
 function createHelper(catalog, products) {
     return proxyquire(path.resolve(__dirname, '../../../../cartridges/int_coveo/cartridge/scripts/helper/listingPageHelper'), {
         'dw/catalog/CatalogMgr': {
@@ -121,6 +139,7 @@ function createHelper(catalog, products) {
         },
         'dw/util/HashMap': createHashMap(),
         'dw/util/HashSet': createHashSet(),
+        'dw/web/URLUtils': createUrlUtils(),
         '*/cartridge/scripts/helper/exportTargetHelper': {
             applyRequestLocale: function (exportContext) {
                 var previousLocale = currentLocale;
@@ -159,6 +178,11 @@ function createExportContext(overrides) {
 }
 
 describe('listingPageHelper', function () {
+    beforeEach(function () {
+        platformUrlResolver = null;
+        currentLocale = 'en_CA';
+    });
+
     it('generates category listing pages with pipe-delimited ec_category filters and localized slugs', function () {
         var food = createCategory('cat-food', 'Food & Treats', []);
         var cat = createCategory('cat', 'Cat', [food]);
@@ -199,6 +223,165 @@ describe('listingPageHelper', function () {
             '/cat/food-and-treats'
         ]);
         assert.deepEqual(listingPages[1].pageRules[0].filters[0].value.values, ['Cat|Food & Treats']);
+    });
+
+    it('derives listing page URLs from SFCC URL rules when listingUrlSource is platform', function () {
+        var chewy = createCategory('dog-treats-soft-chewy', 'Soft & Chewy', []);
+        var treats = createCategory('dog-treats', 'Treats', [chewy]);
+        var dog = createCategory('dog', 'Dog', [treats]);
+        var catalog = {
+            root: createCategory('root', 'Root', [dog])
+        };
+        var helper = createHelper(catalog, []);
+        var platformPathsById = {
+            dog: '/shop-by-pet/dog/',
+            'dog-treats': '/shop-by-pet/dog/treats/',
+            // SFCC keeps the ampersand percent-encoded; slugify() would emit soft-and-chewy.
+            'dog-treats-soft-chewy': '/shop-by-pet/dog/treats/soft-%26-chewy/'
+        };
+        var listingPages;
+
+        platformUrlResolver = function (categoryId) {
+            return platformPathsById[categoryId];
+        };
+
+        listingPages = helper.buildDesiredListingPages(createExportContext({
+            listingUrlSource: 'platform'
+        }));
+
+        assert.lengthOf(listingPages, 3);
+        assert.sameMembers(listingPages[2].patterns.map(function (pattern) {
+            return pattern.url;
+        }), [
+            'https://www.mondou.com/shop-by-pet/dog/treats/soft-%26-chewy/',
+            '/shop-by-pet/dog/treats/soft-%26-chewy/'
+        ]);
+        // The page rule still keys on the catalog path, not on the URL.
+        assert.deepEqual(listingPages[2].pageRules[0].filters[0].value.values, ['Dog|Treats|Soft & Chewy']);
+    });
+
+    it('keeps template URLs when listingUrlSource is absent or template', function () {
+        var chewy = createCategory('dog-treats-soft-chewy', 'Soft & Chewy', []);
+        var catalog = {
+            root: createCategory('root', 'Root', [chewy])
+        };
+        var helper = createHelper(catalog, []);
+        var resolverCalls = 0;
+        var listingPages;
+
+        platformUrlResolver = function () {
+            resolverCalls += 1;
+            return '/shop-by-pet/dog/treats/soft-%26-chewy/';
+        };
+
+        listingPages = helper.buildDesiredListingPages(createExportContext());
+
+        assert.strictEqual(resolverCalls, 0, 'template mode must not call URLUtils');
+        assert.sameMembers(listingPages[0].patterns.map(function (pattern) {
+            return pattern.url;
+        }), [
+            'https://www.mondou.com/soft-and-chewy',
+            '/soft-and-chewy'
+        ]);
+
+        listingPages = helper.buildDesiredListingPages(createExportContext({
+            listingUrlSource: 'template'
+        }));
+
+        assert.strictEqual(resolverCalls, 0, 'explicit template mode must not call URLUtils');
+        assert.sameMembers(listingPages[0].patterns.map(function (pattern) {
+            return pattern.url;
+        }), [
+            'https://www.mondou.com/soft-and-chewy',
+            '/soft-and-chewy'
+        ]);
+    });
+
+    it('resolves a platform listing URL per export-target locale', function () {
+        var food = createCategory('dog-food', {
+            en_CA: 'Food',
+            fr_CA: 'Nourriture'
+        }, []);
+        var catalog = {
+            root: createCategory('root', 'Root', [food])
+        };
+        var helper = createHelper(catalog, []);
+        var listingPages;
+
+        platformUrlResolver = function (categoryId, locale) {
+            return locale === 'fr_CA'
+                ? '/fr-CA/animalerie/chien/nourriture/'
+                : '/en-CA/shop-by-pet/dog/food/';
+        };
+
+        listingPages = helper.buildDesiredListingPages([
+            createExportContext({
+                locale: 'en_CA',
+                language: 'en',
+                listingUrlSource: 'platform'
+            }),
+            createExportContext({
+                locale: 'fr_CA',
+                language: 'fr',
+                listingUrlSource: 'platform'
+            })
+        ]);
+
+        assert.lengthOf(listingPages, 1);
+        assert.sameMembers(listingPages[0].patterns.map(function (pattern) {
+            return pattern.url;
+        }), [
+            'https://www.mondou.com/en-CA/shop-by-pet/dog/food/',
+            '/en-CA/shop-by-pet/dog/food/',
+            'https://www.mondou.com/fr-CA/animalerie/chien/nourriture/',
+            '/fr-CA/animalerie/chien/nourriture/'
+        ]);
+    });
+
+    it('keeps only the path when SFCC returns an absolute category URL', function () {
+        var food = createCategory('dog-food', 'Food', []);
+        var helper = createHelper({
+            root: createCategory('root', 'Root', [food])
+        }, []);
+        var listingPages;
+
+        platformUrlResolver = function () {
+            return 'https://staging.instance.demandware.net/shop-by-pet/dog/food/';
+        };
+
+        listingPages = helper.buildDesiredListingPages(createExportContext({
+            listingUrlSource: 'platform'
+        }));
+
+        assert.sameMembers(listingPages[0].patterns.map(function (pattern) {
+            return pattern.url;
+        }), [
+            'https://www.mondou.com/shop-by-pet/dog/food/',
+            '/shop-by-pet/dog/food/'
+        ]);
+    });
+
+    it('falls back to the template URL when SFCC cannot resolve a category URL', function () {
+        var food = createCategory('dog-food', 'Food & Treats', []);
+        var helper = createHelper({
+            root: createCategory('root', 'Root', [food])
+        }, []);
+        var listingPages;
+
+        platformUrlResolver = function () {
+            throw new Error('URLUtils is unavailable in this job context.');
+        };
+
+        listingPages = helper.buildDesiredListingPages(createExportContext({
+            listingUrlSource: 'platform'
+        }));
+
+        assert.sameMembers(listingPages[0].patterns.map(function (pattern) {
+            return pattern.url;
+        }), [
+            'https://www.mondou.com/food-and-treats',
+            '/food-and-treats'
+        ]);
     });
 
     it('excludes configured root categories from generated category listing pages', function () {
@@ -564,6 +747,7 @@ describe('listingPageHelper', function () {
             },
             'dw/util/HashMap': createHashMap(),
             'dw/util/HashSet': createHashSet(),
+            'dw/web/URLUtils': createUrlUtils(),
             '*/cartridge/scripts/helper/exportTargetHelper': {
                 applyRequestLocale: function (context) {
                     var previousLocale = currentLocale;
@@ -652,6 +836,7 @@ describe('listingPageHelper', function () {
             },
             'dw/util/HashMap': createHashMap(),
             'dw/util/HashSet': createHashSet(),
+            'dw/web/URLUtils': createUrlUtils(),
             '*/cartridge/scripts/helper/exportTargetHelper': {
                 applyRequestLocale: function (context) {
                     var previousLocale = currentLocale;
@@ -714,6 +899,7 @@ describe('listingPageHelper', function () {
             },
             'dw/util/HashMap': createHashMap(),
             'dw/util/HashSet': createHashSet(),
+            'dw/web/URLUtils': createUrlUtils(),
             '*/cartridge/scripts/helper/exportTargetHelper': {
                 applyRequestLocale: function (context) {
                     var previousLocale = currentLocale;

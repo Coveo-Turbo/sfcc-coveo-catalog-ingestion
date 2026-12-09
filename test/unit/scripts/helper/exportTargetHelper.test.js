@@ -761,4 +761,77 @@ describe('exportTargetHelper', function () {
             });
         }, /unsupported productEligibilityMode value "orderable"/);
     });
+
+    it('defaults blank listingUrlSource values to template and accepts platform', function () {
+        function createHelper(listingUrlSource) {
+            return proxyquire(path.resolve(__dirname, '../../../../cartridges/int_coveo/cartridge/scripts/helper/exportTargetHelper'), {
+                '*/cartridge/scripts/helper/fieldMappingHelper': {
+                    buildFieldMappingContext: function () {
+                        return {
+                            mappingProfileId: '',
+                            mappingProfile: null,
+                            fieldMappings: []
+                        };
+                    }
+                },
+                'dw/object/CustomObjectMgr': {
+                    getCustomObject: function () {
+                        return {
+                            custom: {
+                                siteId: 'RefArch',
+                                locale: 'en_CA',
+                                language: 'en',
+                                coveoSourceId: 'source-en',
+                                listingUrlSource: listingUrlSource,
+                                enabled: true
+                            }
+                        };
+                    }
+                },
+                'dw/system/Logger': {
+                    getLogger: function () {
+                        return {
+                            warn: function () {}
+                        };
+                    }
+                },
+                'dw/system/Site': {
+                    current: {
+                        ID: 'RefArch',
+                        defaultLocale: 'en_CA',
+                        preferences: {
+                            custom: {
+                                coveoOrganizationId: 'orgid',
+                                coveoSourceId: 'legacy-source',
+                                coveoCatalogLastSync: null
+                            }
+                        }
+                    }
+                },
+                'dw/system/Transaction': {
+                    wrap: function (callback) {
+                        callback();
+                    }
+                }
+            });
+        }
+
+        function resolve(helper) {
+            return helper.resolveExportContext({
+                get: function (name) {
+                    return name === 'targetId' ? 'en-ca' : '';
+                }
+            });
+        }
+
+        assert.strictEqual(resolve(createHelper('')).listingUrlSource, 'template');
+        assert.strictEqual(resolve(createHelper(null)).listingUrlSource, 'template');
+        assert.strictEqual(resolve(createHelper('Platform')).listingUrlSource, 'platform');
+        assert.strictEqual(resolve(createHelper('template')).listingUrlSource, 'template');
+        assert.strictEqual(createHelper('').buildLegacyExportContext().listingUrlSource, 'template');
+
+        assert.throws(function () {
+            resolve(createHelper('urlutils'));
+        }, /unsupported listingUrlSource value "urlutils"/);
+    });
 });

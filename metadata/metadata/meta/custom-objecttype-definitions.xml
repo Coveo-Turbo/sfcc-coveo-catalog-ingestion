@@ -115,6 +115,15 @@
                 <externally-managed-flag>false</externally-managed-flag>
                 <min-length>0</min-length>
             </attribute-definition>
+            <attribute-definition attribute-id="listingUrlSource">
+                <display-name xml:lang="x-default">Listing URL Source</display-name>
+                <description xml:lang="x-default">Controls whether listing page URLs are rendered from listingCategoryUrlTemplate (template) or derived from SFCC URL rules with URLUtils (platform). Use platform so generated URLs match the storefront SEO URLs exactly.</description>
+                <type>string</type>
+                <mandatory-flag>false</mandatory-flag>
+                <externally-managed-flag>false</externally-managed-flag>
+                <min-length>0</min-length>
+                <default-value>template</default-value>
+            </attribute-definition>
             <attribute-definition attribute-id="catalogId">
                 <display-name xml:lang="x-default">Catalog ID</display-name>
                 <description xml:lang="x-default">Optional catalog scope for locale-specific or market-specific exports.</description>
@@ -196,6 +205,7 @@
                 <attribute attribute-id="listingCategoryUrlTemplate"/>
                 <attribute attribute-id="listingBrandUrlTemplate"/>
                 <attribute attribute-id="listingSlugAmpersandToken"/>
+                <attribute attribute-id="listingUrlSource"/>
                 <attribute attribute-id="catalogId"/>
                 <attribute attribute-id="catalogStructureMode"/>
                 <attribute attribute-id="productEligibilityMode"/>
