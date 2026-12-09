@@ -1,7 +1,9 @@
 node_modules/
-dw.json
-dw.bgpn-002.json
-dw.blfp-001.json
+# Sandbox connection configs hold credentials. Ignore every dw*.json at the
+# repo root so a new sandbox does not need a new .gitignore entry; the
+# credential-free template stays tracked.
+/dw*.json
+!/dw.example.json
 .DS_Store
 .env
 outputs/
