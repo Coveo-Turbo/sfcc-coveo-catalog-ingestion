@@ -6,7 +6,6 @@
   "env": {
       "mocha": true
     },
-  "parser": "babel-eslint",
   "rules": {
       "import/no-unresolved": "off",
       "indent": ["error", 4, { "SwitchCase": 1, "VariableDeclarator": 1 }],
