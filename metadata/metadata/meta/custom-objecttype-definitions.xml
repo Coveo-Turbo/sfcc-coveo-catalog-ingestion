@@ -117,7 +117,7 @@
             </attribute-definition>
             <attribute-definition attribute-id="listingUrlSource">
                 <display-name xml:lang="x-default">Listing URL Source</display-name>
-                <description xml:lang="x-default">Controls whether listing page URLs are rendered from listingCategoryUrlTemplate (template) or derived from SFCC URL rules with URLUtils (platform). Use platform so generated URLs match the storefront SEO URLs exactly.</description>
+                <description xml:lang="x-default">Controls how listing page URLs are generated: rendered from listingCategoryUrlTemplate (template), derived from SFCC URL rules with URLUtils (platform), or keyed on the catalog category ID as /c/&lt;categoryId&gt; (category_id). Use category_id when the storefront sends the category ID as the listing key, which is locale-independent and does not depend on SEO URL rules.</description>
                 <type>string</type>
                 <mandatory-flag>false</mandatory-flag>
                 <externally-managed-flag>false</externally-managed-flag>

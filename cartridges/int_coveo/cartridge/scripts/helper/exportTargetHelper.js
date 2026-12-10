@@ -14,6 +14,7 @@ var PRODUCT_ELIGIBILITY_MODE_ALL = 'all';
 var PRODUCT_ELIGIBILITY_MODE_ONLINE_AND_SEARCHABLE = 'online_and_searchable';
 var LISTING_URL_SOURCE_TEMPLATE = 'template';
 var LISTING_URL_SOURCE_PLATFORM = 'platform';
+var LISTING_URL_SOURCE_CATEGORY_ID = 'category_id';
 var ALTERNATE_FIELD_BASE_NAMES = ['ec_name', 'ec_description', 'ec_shortdesc'];
 
 /**
@@ -337,15 +338,18 @@ function validateExportContext(exportContext) {
     }
 
     if (exportContext.listingUrlSource !== LISTING_URL_SOURCE_TEMPLATE
-        && exportContext.listingUrlSource !== LISTING_URL_SOURCE_PLATFORM) {
+        && exportContext.listingUrlSource !== LISTING_URL_SOURCE_PLATFORM
+        && exportContext.listingUrlSource !== LISTING_URL_SOURCE_CATEGORY_ID) {
         throw new Error(
             'The Coveo export ' + contextLabel
             + ' has unsupported listingUrlSource value "'
             + exportContext.listingUrlSource
             + '". Supported values are '
             + LISTING_URL_SOURCE_TEMPLATE
-            + ' and '
+            + ', '
             + LISTING_URL_SOURCE_PLATFORM
+            + ', and '
+            + LISTING_URL_SOURCE_CATEGORY_ID
             + '.'
         );
     }
@@ -727,6 +731,7 @@ function updateLastSync(exportContext, lastSync) {
 module.exports = {
     CATALOG_STRUCTURE_MODE_PRODUCT_ONLY: CATALOG_STRUCTURE_MODE_PRODUCT_ONLY,
     CATALOG_STRUCTURE_MODE_PRODUCT_VARIANT: CATALOG_STRUCTURE_MODE_PRODUCT_VARIANT,
+    LISTING_URL_SOURCE_CATEGORY_ID: LISTING_URL_SOURCE_CATEGORY_ID,
     LISTING_URL_SOURCE_PLATFORM: LISTING_URL_SOURCE_PLATFORM,
     LISTING_URL_SOURCE_TEMPLATE: LISTING_URL_SOURCE_TEMPLATE,
     PRODUCT_ELIGIBILITY_MODE_ALL: PRODUCT_ELIGIBILITY_MODE_ALL,

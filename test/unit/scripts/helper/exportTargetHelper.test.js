@@ -830,6 +830,9 @@ describe('exportTargetHelper', function () {
         assert.strictEqual(resolve(createHelper('template')).listingUrlSource, 'template');
         assert.strictEqual(createHelper('').buildLegacyExportContext().listingUrlSource, 'template');
 
+        assert.strictEqual(resolve(createHelper('category_id')).listingUrlSource, 'category_id');
+        assert.strictEqual(resolve(createHelper('Category_ID')).listingUrlSource, 'category_id');
+
         assert.throws(function () {
             resolve(createHelper('urlutils'));
         }, /unsupported listingUrlSource value "urlutils"/);
