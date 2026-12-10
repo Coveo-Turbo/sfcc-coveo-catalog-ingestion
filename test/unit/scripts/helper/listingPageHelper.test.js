@@ -338,6 +338,61 @@ describe('listingPageHelper', function () {
         ]);
     });
 
+    it('does not duplicate the site path when storefrontBaseUrl already carries it', function () {
+        // Regression: URLUtils returns the full site-relative path including /s/CA,
+        // and storefrontBaseUrl also ended in /s/CA, producing /s/CA/s/CA/...
+        var dry = createCategory('dog-food-dry', 'Dry', []);
+        var helper = createHelper({
+            root: createCategory('root', 'Root', [dry])
+        }, []);
+        var listingPages;
+
+        platformUrlResolver = function () {
+            return '/s/CA/shop-by-pet/dog/food/dry/';
+        };
+
+        listingPages = helper.buildDesiredListingPages(createExportContext({
+            storefrontBaseUrl: 'https://blfp-004.my.commercecloud.salesforce.com/s/CA',
+            listingUrlSource: 'platform'
+        }));
+
+        assert.sameMembers(listingPages[0].patterns.map(function (pattern) {
+            return pattern.url;
+        }), [
+            'https://blfp-004.my.commercecloud.salesforce.com/s/CA/shop-by-pet/dog/food/dry/',
+            '/s/CA/shop-by-pet/dog/food/dry/'
+        ]);
+    });
+
+    it('still honours a storefrontBaseUrl path prefix in template mode', function () {
+        var dry = createCategory('dog-food-dry', 'Dry', []);
+        var helper = createHelper({
+            root: createCategory('root', 'Root', [dry])
+        }, []);
+
+        var listingPages = helper.buildDesiredListingPages(createExportContext({
+            storefrontBaseUrl: 'https://blfp-004.my.commercecloud.salesforce.com/s/CA'
+        }));
+
+        assert.sameMembers(listingPages[0].patterns.map(function (pattern) {
+            return pattern.url;
+        }), [
+            'https://blfp-004.my.commercecloud.salesforce.com/s/CA/dry',
+            '/dry'
+        ]);
+    });
+
+    it('extracts the origin from a storefront base URL', function () {
+        var helper = createHelper({ root: createCategory('root', 'Root', []) }, []);
+
+        assert.strictEqual(helper.buildOriginUrl('https://host.example.com/s/CA'), 'https://host.example.com');
+        assert.strictEqual(helper.buildOriginUrl('https://host.example.com/s/CA/'), 'https://host.example.com');
+        assert.strictEqual(helper.buildOriginUrl('https://host.example.com'), 'https://host.example.com');
+        assert.strictEqual(helper.buildOriginUrl('https://host.example.com:8443/s/CA'), 'https://host.example.com:8443');
+        assert.strictEqual(helper.buildOriginUrl('host.example.com/s/CA'), 'host.example.com');
+        assert.strictEqual(helper.buildOriginUrl(''), '');
+    });
+
     it('keeps only the path when SFCC returns an absolute category URL', function () {
         var food = createCategory('dog-food', 'Food', []);
         var helper = createHelper({

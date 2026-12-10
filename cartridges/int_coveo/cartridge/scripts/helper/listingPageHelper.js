@@ -273,6 +273,29 @@ function buildAbsoluteUrl(baseUrl, path) {
 }
 
 /**
+ * Returns only the scheme and host of a storefront base URL, discarding any path.
+ * Platform-derived paths already carry the full site-relative path, including the
+ * site path segment SFCC emits when no hostname alias maps it away (for example
+ * /s/CA). Concatenating those onto a base URL that also carries that prefix would
+ * duplicate it, so platform mode contributes the origin only.
+ * @param {string} baseUrl - Storefront base URL.
+ * @returns {string} scheme and host, without a trailing path.
+ */
+function buildOriginUrl(baseUrl) {
+    var normalizedBase = normalizeString(baseUrl).replace(/\/+$/g, '');
+    var schemeMatch = normalizedBase.match(/^(https?:\/\/)(.*)$/i);
+    var scheme = '';
+    var remainder = normalizedBase;
+
+    if (schemeMatch) {
+        scheme = schemeMatch[1];
+        remainder = schemeMatch[2];
+    }
+
+    return scheme + remainder.split('/')[0];
+}
+
+/**
  * Builds a relative URL pattern from a rendered path or absolute URL.
  * @param {string} path - Relative path or absolute URL.
  * @returns {string} relative URL pattern.
@@ -474,6 +497,7 @@ function buildCategoryListingPage(categoryEntry, exportContext) {
         ? resolvePlatformCategoryPath(normalizedCategoryEntry.categoryId)
         : '';
     var renderedPath = templatePath;
+    var renderedBaseUrl = exportContext.storefrontBaseUrl;
     var brandName = pathNames[pathNames.length - 1];
     var legacyBrandPath = isLegacyBrandCategoryEntry(normalizedCategoryEntry)
         ? renderTemplate(exportContext.listingBrandUrlTemplate, {
@@ -483,8 +507,8 @@ function buildCategoryListingPage(categoryEntry, exportContext) {
         })
         : '';
 
-    function appendPatterns(path) {
-        buildListingPatterns(exportContext.storefrontBaseUrl, path).forEach(function (pattern) {
+    function appendPatterns(path, baseUrl) {
+        buildListingPatterns(baseUrl, path).forEach(function (pattern) {
             if (!patternUrls[pattern.url]) {
                 patternUrls[pattern.url] = true;
                 patterns.push(pattern);
@@ -501,12 +525,14 @@ function buildCategoryListingPage(categoryEntry, exportContext) {
             );
         } else {
             renderedPath = platformPath;
+            renderedBaseUrl = buildOriginUrl(exportContext.storefrontBaseUrl);
         }
     }
 
-    appendPatterns(renderedPath);
+    appendPatterns(renderedPath, renderedBaseUrl);
     if (!isEmptyValue(legacyBrandPath)) {
-        appendPatterns(legacyBrandPath);
+        // The legacy brand alias is template-rendered, so it keeps template base semantics.
+        appendPatterns(legacyBrandPath, exportContext.storefrontBaseUrl);
     }
 
     return {
@@ -1073,6 +1099,7 @@ module.exports = {
     LISTING_URL_SOURCE_PLATFORM: LISTING_URL_SOURCE_PLATFORM,
     PAGE_TYPE_CATEGORY: PAGE_TYPE_CATEGORY,
     buildAbsoluteUrl: buildAbsoluteUrl,
+    buildOriginUrl: buildOriginUrl,
     buildCategoryListingPage: buildCategoryListingPage,
     buildCategoryListingPageContribution: buildCategoryListingPageContribution,
     buildDesiredListingPages: buildDesiredListingPages,
