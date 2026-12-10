@@ -3,12 +3,16 @@
 var CatalogMgr = require('dw/catalog/CatalogMgr');
 var Logger = require('dw/system/Logger').getLogger('Coveo');
 var HashSet = require('dw/util/HashSet');
+var URLUtils = require('dw/web/URLUtils');
 
 var exportTargetHelper = require('*/cartridge/scripts/helper/exportTargetHelper');
 var listingPageService = require('*/cartridge/scripts/helper/listingPageService');
 
 var BRAND_CATEGORY_ROOT_ID = 'brands';
 var PAGE_TYPE_CATEGORY = 'category';
+var LISTING_URL_SOURCE_PLATFORM = 'platform';
+var CATEGORY_PIPELINE = 'Search-Show';
+var CATEGORY_PIPELINE_PARAMETER = 'cgid';
 
 /**
  * Returns whether a value is empty.
@@ -269,6 +273,29 @@ function buildAbsoluteUrl(baseUrl, path) {
 }
 
 /**
+ * Returns only the scheme and host of a storefront base URL, discarding any path.
+ * Platform-derived paths already carry the full site-relative path, including the
+ * site path segment SFCC emits when no hostname alias maps it away (for example
+ * /s/CA). Concatenating those onto a base URL that also carries that prefix would
+ * duplicate it, so platform mode contributes the origin only.
+ * @param {string} baseUrl - Storefront base URL.
+ * @returns {string} scheme and host, without a trailing path.
+ */
+function buildOriginUrl(baseUrl) {
+    var normalizedBase = normalizeString(baseUrl).replace(/\/+$/g, '');
+    var schemeMatch = normalizedBase.match(/^(https?:\/\/)(.*)$/i);
+    var scheme = '';
+    var remainder = normalizedBase;
+
+    if (schemeMatch) {
+        scheme = schemeMatch[1];
+        remainder = schemeMatch[2];
+    }
+
+    return scheme + remainder.split('/')[0];
+}
+
+/**
  * Builds a relative URL pattern from a rendered path or absolute URL.
  * @param {string} path - Relative path or absolute URL.
  * @returns {string} relative URL pattern.
@@ -291,6 +318,47 @@ function buildRelativeUrl(path) {
     }
 
     return normalizedPath;
+}
+
+/**
+ * Returns whether an export target derives listing URLs from SFCC URL rules.
+ * @param {Object} exportContext - Export context.
+ * @returns {boolean} whether the platform URL source is selected.
+ */
+function isPlatformUrlSource(exportContext) {
+    return normalizeString(exportContext && exportContext.listingUrlSource).toLowerCase() === LISTING_URL_SOURCE_PLATFORM;
+}
+
+/**
+ * Resolves a category listing path from SFCC's own SEO URL rules.
+ * The platform applies the locale segment, slug rules, character replacements,
+ * merchant-authored pageURL overrides, and trailing-slash settings configured on
+ * the instance, so the generated path cannot drift from what the storefront emits.
+ * Callers must already be running under the target locale.
+ * @param {string} categoryId - Catalog category ID.
+ * @returns {string} relative listing path, or an empty string when unresolvable.
+ */
+function resolvePlatformCategoryPath(categoryId) {
+    var normalizedCategoryId = normalizeString(categoryId);
+    var resolvedUrl;
+
+    if (isEmptyValue(normalizedCategoryId)) {
+        return '';
+    }
+
+    try {
+        resolvedUrl = URLUtils.url(CATEGORY_PIPELINE, CATEGORY_PIPELINE_PARAMETER, normalizedCategoryId);
+    } catch (ex) {
+        Logger.warn(
+            'Unable to resolve a platform listing URL for category {0}: {1}',
+            normalizedCategoryId,
+            ex && ex.message ? ex.message : String(ex)
+        );
+        return '';
+    }
+
+    // Keep only the path so storefrontBaseUrl stays the authority for the host.
+    return buildRelativeUrl(normalizeString(resolvedUrl));
 }
 
 /**
@@ -396,7 +464,8 @@ function normalizeCategoryEntry(categoryEntry) {
     if (Array.isArray(categoryEntry)) {
         return {
             pathNames: categoryEntry,
-            keyParts: []
+            keyParts: [],
+            categoryId: ''
         };
     }
 
@@ -419,11 +488,16 @@ function buildCategoryListingPage(categoryEntry, exportContext) {
     var categorySlugPath = pathNames.map(function (pathName) {
         return slugify(pathName, exportContext.listingSlugAmpersandToken);
     }).join('/');
-    var renderedPath = renderTemplate(exportContext.listingCategoryUrlTemplate, {
+    var templatePath = renderTemplate(exportContext.listingCategoryUrlTemplate, {
         categorySlug: categorySlugPath,
         categorySlugPath: categorySlugPath,
         nameSlug: categorySlugPath
     });
+    var platformPath = isPlatformUrlSource(exportContext)
+        ? resolvePlatformCategoryPath(normalizedCategoryEntry.categoryId)
+        : '';
+    var renderedPath = templatePath;
+    var renderedBaseUrl = exportContext.storefrontBaseUrl;
     var brandName = pathNames[pathNames.length - 1];
     var legacyBrandPath = isLegacyBrandCategoryEntry(normalizedCategoryEntry)
         ? renderTemplate(exportContext.listingBrandUrlTemplate, {
@@ -433,8 +507,8 @@ function buildCategoryListingPage(categoryEntry, exportContext) {
         })
         : '';
 
-    function appendPatterns(path) {
-        buildListingPatterns(exportContext.storefrontBaseUrl, path).forEach(function (pattern) {
+    function appendPatterns(path, baseUrl) {
+        buildListingPatterns(baseUrl, path).forEach(function (pattern) {
             if (!patternUrls[pattern.url]) {
                 patternUrls[pattern.url] = true;
                 patterns.push(pattern);
@@ -442,9 +516,23 @@ function buildCategoryListingPage(categoryEntry, exportContext) {
         });
     }
 
-    appendPatterns(renderedPath);
+    if (isPlatformUrlSource(exportContext)) {
+        if (isEmptyValue(platformPath)) {
+            Logger.warn(
+                'Falling back to listingCategoryUrlTemplate for CMH listing page {0} because SFCC returned no category URL for category {1}.',
+                categoryDisplayName,
+                normalizeString(normalizedCategoryEntry.categoryId) || '[unknown]'
+            );
+        } else {
+            renderedPath = platformPath;
+            renderedBaseUrl = buildOriginUrl(exportContext.storefrontBaseUrl);
+        }
+    }
+
+    appendPatterns(renderedPath, renderedBaseUrl);
     if (!isEmptyValue(legacyBrandPath)) {
-        appendPatterns(legacyBrandPath);
+        // The legacy brand alias is template-rendered, so it keeps template base semantics.
+        appendPatterns(legacyBrandPath, exportContext.storefrontBaseUrl);
     }
 
     return {
@@ -538,6 +626,8 @@ function collectCategoryEntries(catalog, excludedRootCategoryIds) {
             key: currentPath.key.join('|'),
             keyParts: currentPath.key,
             pathNames: currentPath.pathNames,
+            // Retain only the ID, not the category object, so large catalogs stay within the job object quota.
+            categoryId: normalizeString(category.ID),
             name: currentPath.pathNames.join('|')
         });
 
@@ -1006,8 +1096,10 @@ function verifyWrittenListingPages(writtenListingPages, refreshedListingPages) {
 }
 
 module.exports = {
+    LISTING_URL_SOURCE_PLATFORM: LISTING_URL_SOURCE_PLATFORM,
     PAGE_TYPE_CATEGORY: PAGE_TYPE_CATEGORY,
     buildAbsoluteUrl: buildAbsoluteUrl,
+    buildOriginUrl: buildOriginUrl,
     buildCategoryListingPage: buildCategoryListingPage,
     buildCategoryListingPageContribution: buildCategoryListingPageContribution,
     buildDesiredListingPages: buildDesiredListingPages,
@@ -1022,6 +1114,7 @@ module.exports = {
     planListingPageChanges: planListingPageChanges,
     readExistingListingPages: readExistingListingPages,
     renderTemplate: renderTemplate,
+    resolvePlatformCategoryPath: resolvePlatformCategoryPath,
     slugify: slugify,
     toApiPayload: toApiPayload,
     verifyWrittenListingPages: verifyWrittenListingPages
