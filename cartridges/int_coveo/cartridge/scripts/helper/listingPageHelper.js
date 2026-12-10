@@ -11,8 +11,11 @@ var listingPageService = require('*/cartridge/scripts/helper/listingPageService'
 var BRAND_CATEGORY_ROOT_ID = 'brands';
 var PAGE_TYPE_CATEGORY = 'category';
 var LISTING_URL_SOURCE_PLATFORM = 'platform';
+var LISTING_URL_SOURCE_CATEGORY_ID = 'category_id';
 var CATEGORY_PIPELINE = 'Search-Show';
 var CATEGORY_PIPELINE_PARAMETER = 'cgid';
+var CATEGORY_KEY_PREFIX = '/c/';
+var CATEGORY_KEY_PLACEHOLDER = '{categoryId}';
 
 /**
  * Returns whether a value is empty.
@@ -362,6 +365,15 @@ function resolvePlatformCategoryPath(categoryId) {
 }
 
 /**
+ * Returns whether an export target keys listing pages on the catalog category ID.
+ * @param {Object} exportContext - Export context.
+ * @returns {boolean} whether the category-ID key source is selected.
+ */
+function isCategoryIdUrlSource(exportContext) {
+    return normalizeString(exportContext && exportContext.listingUrlSource).toLowerCase() === LISTING_URL_SOURCE_CATEGORY_ID;
+}
+
+/**
  * Builds deduplicated listing page URL patterns.
  * @param {string} baseUrl - Storefront base URL.
  * @param {string} path - Relative path or absolute URL.
@@ -443,6 +455,40 @@ function renderTemplate(template, values) {
 }
 
 /**
+ * Builds the listing page key for a category ID.
+ *
+ * The key is a lookup value, not a storefront URL. The Commerce API matches
+ * context.view.url against a page's registered patterns as an exact string and
+ * never fetches it, so the key carries no host, no trailing slash, no encoding
+ * and no locale segment. Locale is not needed because language, country and
+ * currency travel as their own Commerce API payload fields, which lets one key
+ * serve every locale of a category through its own page rule.
+ *
+ * listingCategoryUrlTemplate overrides the default prefix only when it contains
+ * the {categoryId} placeholder. That keeps a template written for a slug-based
+ * mode from silently rendering as the key.
+ * @param {string} categoryId - Catalog category ID.
+ * @param {Object} exportContext - Export context.
+ * @returns {string} listing page key.
+ */
+function buildCategoryKeyPath(categoryId, exportContext) {
+    var normalizedCategoryId = normalizeString(categoryId);
+    var template = normalizeString(exportContext && exportContext.listingCategoryUrlTemplate);
+
+    if (isEmptyValue(normalizedCategoryId)) {
+        return '';
+    }
+
+    if (template.indexOf(CATEGORY_KEY_PLACEHOLDER) !== -1) {
+        return renderTemplate(template, {
+            categoryId: normalizedCategoryId
+        });
+    }
+
+    return CATEGORY_KEY_PREFIX + normalizedCategoryId;
+}
+
+/**
  * Builds the locale model expected by Public Listing Page API page rules.
  * @param {Object} exportContext - Export context.
  * @returns {Object} locale model.
@@ -483,29 +529,15 @@ function buildCategoryListingPage(categoryEntry, exportContext) {
     var pathNames = normalizedCategoryEntry.pathNames || [];
     var categoryValue = pathNames.join('|');
     var categoryDisplayName = pathNames.join(' > ');
+    var categoryId = normalizeString(normalizedCategoryEntry.categoryId);
     var patterns = [];
     var patternUrls = {};
-    var categorySlugPath = pathNames.map(function (pathName) {
-        return slugify(pathName, exportContext.listingSlugAmpersandToken);
-    }).join('/');
-    var templatePath = renderTemplate(exportContext.listingCategoryUrlTemplate, {
-        categorySlug: categorySlugPath,
-        categorySlugPath: categorySlugPath,
-        nameSlug: categorySlugPath
-    });
-    var platformPath = isPlatformUrlSource(exportContext)
-        ? resolvePlatformCategoryPath(normalizedCategoryEntry.categoryId)
-        : '';
-    var renderedPath = templatePath;
-    var renderedBaseUrl = exportContext.storefrontBaseUrl;
-    var brandName = pathNames[pathNames.length - 1];
-    var legacyBrandPath = isLegacyBrandCategoryEntry(normalizedCategoryEntry)
-        ? renderTemplate(exportContext.listingBrandUrlTemplate, {
-            brand: brandName,
-            brandSlug: slugify(brandName, exportContext.listingSlugAmpersandToken),
-            nameSlug: slugify(brandName, exportContext.listingSlugAmpersandToken)
-        })
-        : '';
+    var categorySlugPath = '';
+    var platformPath = '';
+    var brandName = '';
+    var legacyBrandPath = '';
+    var renderedPath = '';
+    var renderedBaseUrl = '';
 
     function appendPatterns(path, baseUrl) {
         buildListingPatterns(baseUrl, path).forEach(function (pattern) {
@@ -516,16 +548,47 @@ function buildCategoryListingPage(categoryEntry, exportContext) {
         });
     }
 
-    if (isPlatformUrlSource(exportContext)) {
-        if (isEmptyValue(platformPath)) {
-            Logger.warn(
-                'Falling back to listingCategoryUrlTemplate for CMH listing page {0} because SFCC returned no category URL for category {1}.',
-                categoryDisplayName,
-                normalizeString(normalizedCategoryEntry.categoryId) || '[unknown]'
-            );
-        } else {
-            renderedPath = platformPath;
-            renderedBaseUrl = buildOriginUrl(exportContext.storefrontBaseUrl);
+    if (isCategoryIdUrlSource(exportContext)) {
+        // One exact key per category. An empty base URL keeps the key as the only
+        // pattern, since a host-prefixed variant would never be requested.
+        renderedPath = buildCategoryKeyPath(categoryId, exportContext);
+        renderedBaseUrl = '';
+
+        if (isEmptyValue(renderedPath)) {
+            throw new Error('The Coveo listing page sync cannot build a category-ID key for ' + categoryDisplayName + ' because the category has no ID.');
+        }
+    } else {
+        categorySlugPath = pathNames.map(function (pathName) {
+            return slugify(pathName, exportContext.listingSlugAmpersandToken);
+        }).join('/');
+        renderedPath = renderTemplate(exportContext.listingCategoryUrlTemplate, {
+            categorySlug: categorySlugPath,
+            categorySlugPath: categorySlugPath,
+            nameSlug: categorySlugPath
+        });
+        renderedBaseUrl = exportContext.storefrontBaseUrl;
+        brandName = pathNames[pathNames.length - 1];
+        legacyBrandPath = isLegacyBrandCategoryEntry(normalizedCategoryEntry)
+            ? renderTemplate(exportContext.listingBrandUrlTemplate, {
+                brand: brandName,
+                brandSlug: slugify(brandName, exportContext.listingSlugAmpersandToken),
+                nameSlug: slugify(brandName, exportContext.listingSlugAmpersandToken)
+            })
+            : '';
+
+        if (isPlatformUrlSource(exportContext)) {
+            platformPath = resolvePlatformCategoryPath(categoryId);
+
+            if (isEmptyValue(platformPath)) {
+                Logger.warn(
+                    'Falling back to listingCategoryUrlTemplate for CMH listing page {0} because SFCC returned no category URL for category {1}.',
+                    categoryDisplayName,
+                    categoryId || '[unknown]'
+                );
+            } else {
+                renderedPath = platformPath;
+                renderedBaseUrl = buildOriginUrl(exportContext.storefrontBaseUrl);
+            }
         }
     }
 
@@ -1096,9 +1159,11 @@ function verifyWrittenListingPages(writtenListingPages, refreshedListingPages) {
 }
 
 module.exports = {
+    LISTING_URL_SOURCE_CATEGORY_ID: LISTING_URL_SOURCE_CATEGORY_ID,
     LISTING_URL_SOURCE_PLATFORM: LISTING_URL_SOURCE_PLATFORM,
     PAGE_TYPE_CATEGORY: PAGE_TYPE_CATEGORY,
     buildAbsoluteUrl: buildAbsoluteUrl,
+    buildCategoryKeyPath: buildCategoryKeyPath,
     buildOriginUrl: buildOriginUrl,
     buildCategoryListingPage: buildCategoryListingPage,
     buildCategoryListingPageContribution: buildCategoryListingPageContribution,

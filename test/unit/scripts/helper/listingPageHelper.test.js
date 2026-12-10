@@ -225,6 +225,93 @@ describe('listingPageHelper', function () {
         assert.deepEqual(listingPages[1].pageRules[0].filters[0].value.values, ['Cat|Food & Treats']);
     });
 
+    it('emits one exact /c/<categoryId> key when listingUrlSource is category_id', function () {
+        var dry = createCategory('dog-food-dry', 'Dry', []);
+        var food = createCategory('dog-food', 'Food', [dry]);
+        var catalog = { root: createCategory('root', 'Root', [food]) };
+        var helper = createHelper(catalog, []);
+        var resolverCalls = 0;
+        var listingPages;
+
+        platformUrlResolver = function () {
+            resolverCalls += 1;
+            return '/should-not-be-used/';
+        };
+
+        listingPages = helper.buildDesiredListingPages(createExportContext({
+            listingUrlSource: 'category_id'
+        }));
+
+        assert.strictEqual(resolverCalls, 0, 'category_id mode must not call URLUtils');
+        assert.lengthOf(listingPages, 2);
+
+        // Exactly one pattern: no absolute variant, no trailing slash, no locale.
+        assert.deepEqual(listingPages[1].patterns, [{ url: '/c/dog-food-dry' }]);
+        assert.deepEqual(listingPages[0].patterns, [{ url: '/c/dog-food' }]);
+        // The page rule still keys on the catalog path.
+        assert.deepEqual(listingPages[1].pageRules[0].filters[0].value.values, ['Food|Dry']);
+    });
+
+    it('serves every locale from one category_id key', function () {
+        var food = createCategory('dog-food', { en_CA: 'Food', fr_CA: 'Nourriture' }, []);
+        var helper = createHelper({ root: createCategory('root', 'Root', [food]) }, []);
+
+        var listingPages = helper.buildDesiredListingPages([
+            createExportContext({ locale: 'en_CA', language: 'en', listingUrlSource: 'category_id' }),
+            createExportContext({ locale: 'fr_CA', language: 'fr', listingUrlSource: 'category_id' })
+        ]);
+
+        // One page and one key for both locales. Each locale still gets its own
+        // page rule, because ec_category holds the localized display name.
+        assert.lengthOf(listingPages, 1, 'both locales share one page');
+        assert.deepEqual(listingPages[0].patterns, [{ url: '/c/dog-food' }]);
+        assert.lengthOf(listingPages[0].pageRules, 2);
+        assert.deepEqual(listingPages[0].pageRules[0].locales, [
+            { language: 'en', country: 'CA', currency: 'CAD' }
+        ]);
+        assert.deepEqual(listingPages[0].pageRules[0].filters[0].value.values, ['Food']);
+        assert.deepEqual(listingPages[0].pageRules[1].locales, [
+            { language: 'fr', country: 'CA', currency: 'CAD' }
+        ]);
+        assert.deepEqual(listingPages[0].pageRules[1].filters[0].value.values, ['Nourriture']);
+    });
+
+    it('ignores storefrontBaseUrl and the legacy brand alias in category_id mode', function () {
+        var brand = createCategory('brands-soos', 'Soos', []);
+        var brands = createCategory('brands', 'Brands', [brand]);
+        var helper = createHelper({ root: createCategory('root', 'Root', [brands]) }, []);
+
+        var listingPages = helper.buildDesiredListingPages(createExportContext({
+            storefrontBaseUrl: 'https://www.mondou.com/s/CA',
+            listingBrandUrlTemplate: '/brands/{brandSlug}',
+            listingUrlSource: 'category_id'
+        }));
+
+        listingPages.forEach(function (listingPage) {
+            assert.lengthOf(listingPage.patterns, 1, listingPage.name + ' must have exactly one pattern');
+            assert.match(listingPage.patterns[0].url, /^\/c\//, 'no host prefix');
+        });
+        assert.sameMembers(listingPages.map(function (page) {
+            return page.patterns[0].url;
+        }), ['/c/brands', '/c/brands-soos']);
+    });
+
+    it('honours a listingCategoryUrlTemplate only when it carries the categoryId placeholder', function () {
+        var helper = createHelper({ root: createCategory('root', 'Root', []) }, []);
+
+        assert.strictEqual(
+            helper.buildCategoryKeyPath('dog-food-dry', { listingCategoryUrlTemplate: '/listing/{categoryId}' }),
+            '/listing/dog-food-dry'
+        );
+        // A slug-mode template must not silently render as the key.
+        assert.strictEqual(
+            helper.buildCategoryKeyPath('dog-food-dry', { listingCategoryUrlTemplate: '/{categorySlugPath}' }),
+            '/c/dog-food-dry'
+        );
+        assert.strictEqual(helper.buildCategoryKeyPath('dog-food-dry', {}), '/c/dog-food-dry');
+        assert.strictEqual(helper.buildCategoryKeyPath('', {}), '');
+    });
+
     it('derives listing page URLs from SFCC URL rules when listingUrlSource is platform', function () {
         var chewy = createCategory('dog-treats-soft-chewy', 'Soft & Chewy', []);
         var treats = createCategory('dog-treats', 'Treats', [chewy]);
