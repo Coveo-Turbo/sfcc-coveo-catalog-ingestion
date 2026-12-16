@@ -51,15 +51,29 @@ function isProductEligible(product, exportContext) {
 }
 
 /**
- * Returns whether a variant and its master satisfy the configured target policy.
+ * Returns whether a variant is storefront-eligible under the configured policy.
+ * SFCC searchability is controlled by the presentation master, while each
+ * sellable variant still needs to be online.
  * @param {Object} variant - Variant to inspect.
  * @param {Object} master - Parent master product.
  * @param {Object} exportContext - Export context.
  * @returns {boolean} whether the variant is eligible.
  */
 function isVariantEligible(variant, master, exportContext) {
-    return isProductEligible(variant, exportContext)
-        && (empty(master) || isProductEligible(master, exportContext));
+    if (empty(variant)) {
+        return false;
+    }
+
+    if (!requiresOnlineAndSearchable(exportContext)) {
+        return true;
+    }
+
+    if (empty(master)) {
+        return isProductEligible(variant, exportContext);
+    }
+
+    return getBooleanProductValue(variant, 'online', 'isOnline')
+        && isProductEligible(master, exportContext);
 }
 
 /**

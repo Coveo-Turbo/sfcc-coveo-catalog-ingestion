@@ -87,15 +87,15 @@ describe('productEligibilityHelper', function () {
         }, context));
     });
 
-    it('requires both the master and variant to be eligible', function () {
+    it('uses master searchability and variant online status for mastered variants', function () {
         var helper = createHelper();
         var context = {
             productEligibilityMode: 'online_and_searchable'
         };
-        var eligibleVariant = {
-            ID: 'ELIGIBLE',
+        var onlineVariant = {
+            ID: 'ONLINE',
             online: true,
-            searchable: true
+            searchable: false
         };
         var offlineVariant = {
             ID: 'OFFLINE',
@@ -105,14 +105,31 @@ describe('productEligibilityHelper', function () {
         var eligibleMaster = {
             online: true,
             searchable: true,
-            variants: createVariants([eligibleVariant, offlineVariant])
+            variants: createVariants([onlineVariant, offlineVariant])
         };
         var offlineMaster = {
             online: false,
             searchable: true
         };
+        var nonSearchableMaster = {
+            online: true,
+            searchable: false
+        };
 
-        assert.deepEqual(helper.getEligibleVariants(eligibleMaster, context), [eligibleVariant]);
-        assert.isFalse(helper.isVariantEligible(eligibleVariant, offlineMaster, context));
+        assert.deepEqual(helper.getEligibleVariants(eligibleMaster, context), [onlineVariant]);
+        assert.isFalse(helper.isVariantEligible(onlineVariant, offlineMaster, context));
+        assert.isFalse(helper.isVariantEligible(onlineVariant, nonSearchableMaster, context));
+    });
+
+    it('requires variant searchability when no master is available', function () {
+        var helper = createHelper();
+        var context = {
+            productEligibilityMode: 'online_and_searchable'
+        };
+
+        assert.isFalse(helper.isVariantEligible({
+            online: true,
+            searchable: false
+        }, null, context));
     });
 });
