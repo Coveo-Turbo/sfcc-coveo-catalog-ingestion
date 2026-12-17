@@ -87,7 +87,7 @@ describe('productEligibilityHelper', function () {
         }, context));
     });
 
-    it('requires both the master and variant to be eligible', function () {
+    it('uses variant searchability and master online status for mastered variants', function () {
         var helper = createHelper();
         var context = {
             productEligibilityMode: 'online_and_searchable'
@@ -102,17 +102,35 @@ describe('productEligibilityHelper', function () {
             online: false,
             searchable: true
         };
+        var nonSearchableVariant = {
+            ID: 'NON_SEARCHABLE',
+            online: true,
+            searchable: false
+        };
         var eligibleMaster = {
             online: true,
-            searchable: true,
-            variants: createVariants([eligibleVariant, offlineVariant])
+            searchable: false,
+            variants: createVariants([eligibleVariant, offlineVariant, nonSearchableVariant])
         };
         var offlineMaster = {
             online: false,
-            searchable: true
+            searchable: false
         };
 
+        assert.isTrue(helper.isMasterEligible(eligibleMaster, context));
         assert.deepEqual(helper.getEligibleVariants(eligibleMaster, context), [eligibleVariant]);
         assert.isFalse(helper.isVariantEligible(eligibleVariant, offlineMaster, context));
+    });
+
+    it('requires variant searchability when no master is available', function () {
+        var helper = createHelper();
+        var context = {
+            productEligibilityMode: 'online_and_searchable'
+        };
+
+        assert.isFalse(helper.isVariantEligible({
+            online: true,
+            searchable: false
+        }, null, context));
     });
 });

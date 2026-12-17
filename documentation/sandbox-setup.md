@@ -280,7 +280,7 @@ Use these values when creating the object:
 - `coveoSourceId`: destination Coveo source for this locale or market
 - `catalogId`: leave empty for shared-catalog mode; set it only when this target must export a specific catalog
 - `catalogStructureMode`: leave empty or set `product_only` to emit only `Product` rows and tie `ec_product_id = permanentid = ec_sku` to the variant SKU; set `product_variant` when you want the current `Product` plus `Variant` export
-- `productEligibilityMode`: use `legacy` for compatibility, `all` to export every assigned product, or `online_and_searchable` to require effective SFCC online and searchable status; storefront variants must also have an eligible master
+- `productEligibilityMode`: use `legacy` for compatibility, `all` to export every assigned product, or `online_and_searchable` to require standalone products and mastered variants to be effectively online and searchable; mastered variants must belong to an online master
 - `mappingProfileId`: leave empty to keep the built-in mapped fields only; set it when this target should add a configurable mapping profile
 - `enabled`: set to `true`
 - `lastSync`: leave empty before the first successful full export
@@ -328,7 +328,7 @@ Eligibility details:
 
 - `online_and_searchable` uses effective online status, including `onlineFrom` and `onlineTo`
 - standalone products must be online and searchable
-- masters must be online and searchable
+- masters must be online; master searchability isn't an eligibility input because mastered variants own searchability
 - variants must be online and searchable and must belong to an eligible master
 - variation groups are not exported as standalone products
 - inventory, ATS, orderability, price, and offline category assignment are not eligibility inputs
@@ -808,8 +808,9 @@ Confirm that:
 - when a target uses `catalogId`, only that catalog subset reaches the configured source
 - when a target uses `mappingProfileId`, only that target receives the configured extra mapped fields
 - `online_and_searchable` omits offline or non-searchable standalone products
-- `online_and_searchable` omits offline or non-searchable variants even when their master remains eligible
-- changing an indexed product to offline or non-searchable produces a delta `delete`
+- `online_and_searchable` omits offline or non-searchable mastered variants and variants whose master is offline
+- changing an indexed standalone product to offline or non-searchable, or its master to offline, produces delta deletes
+- changing an indexed mastered variant to offline or non-searchable produces a delta `delete`
 - deleting or unassigning an indexed product produces a delta `delete`
 - products crossing `onlineFrom` or `onlineTo` are reconciled on the next delta even without a new `lastModified`
 

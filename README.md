@@ -39,7 +39,7 @@ The storefront sample integration that existed in the archived `coveo/SFCC-Cartr
 - Product eligibility is target-aware:
   - `legacy` is the compatibility default and preserves the historical full/delta selection behavior
   - `all` consistently exports all assigned standalone products and master variants
-  - `online_and_searchable` exports only products that are effectively online and searchable in the target site context; variants also require an eligible master
+  - `online_and_searchable` exports standalone products that are effectively online and searchable; mastered variants must be online and searchable and belong to an online master
   - `all` and `online_and_searchable` maintain versioned, SHA-256-checked manifest shards under `IMPEX/src/coveo/state/catalog-export/`
   - a successful full export creates the initial manifest; later deltas remove documents for products that disappear or become ineligible
 - Extra mapped fields can be configured in Business Manager:
