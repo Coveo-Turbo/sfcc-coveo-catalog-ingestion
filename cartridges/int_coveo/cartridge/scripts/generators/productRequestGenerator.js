@@ -440,8 +440,18 @@ function buildModificationRecord(product, role) {
  * @returns {Object|null} eligibility record.
  */
 function buildEligibilityRecord(product, master, exportContext) {
+    var eligible;
+
     if (empty(product)) {
         return null;
+    }
+
+    if (product.master) {
+        eligible = productEligibilityHelper.isMasterEligible(product, exportContext);
+    } else if (product.variant) {
+        eligible = productEligibilityHelper.isVariantEligible(product, master, exportContext);
+    } else {
+        eligible = productEligibilityHelper.isProductEligible(product, exportContext);
     }
 
     return {
@@ -449,9 +459,7 @@ function buildEligibilityRecord(product, master, exportContext) {
         masterId: product.variant && !empty(product.masterProduct) ? String(product.masterProduct.ID) : '',
         online: getEffectiveProductBoolean(product, 'online', 'isOnline'),
         searchable: getEffectiveProductBoolean(product, 'searchable', 'isSearchable'),
-        eligible: product.variant
-            ? productEligibilityHelper.isVariantEligible(product, master, exportContext)
-            : productEligibilityHelper.isProductEligible(product, exportContext)
+        eligible: eligible
     };
 }
 
@@ -565,9 +573,13 @@ function buildRootDescriptorFromProduct(product, exportContext) {
     rootType = getRootType(product);
     master = product.master ? product : (product.variant && !empty(product.masterProduct) ? product.masterProduct : null);
     allVariants = !empty(master) ? toArray(master.variants) : [];
-    rootEligible = product.variant && !empty(master)
-        ? productEligibilityHelper.isVariantEligible(product, master, exportContext)
-        : productEligibilityHelper.isProductEligible(product, exportContext);
+    if (product.master) {
+        rootEligible = productEligibilityHelper.isMasterEligible(product, exportContext);
+    } else if (product.variant && !empty(master)) {
+        rootEligible = productEligibilityHelper.isVariantEligible(product, master, exportContext);
+    } else {
+        rootEligible = productEligibilityHelper.isProductEligible(product, exportContext);
+    }
 
     if (product.master && rootEligible) {
         eligibleVariants = productEligibilityHelper.getEligibleVariants(product, exportContext);
@@ -1288,7 +1300,7 @@ function processLoadedProduct(product, isDelta, exportContext) {
         }
 
         if (coveoPrd.master) {
-            if (!productEligibilityHelper.isProductEligible(coveoPrd, exportContext)) {
+            if (!productEligibilityHelper.isMasterEligible(coveoPrd, exportContext)) {
                 return coveoProducts;
             }
 

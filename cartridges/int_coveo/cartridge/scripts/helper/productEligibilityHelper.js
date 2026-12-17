@@ -51,9 +51,27 @@ function isProductEligible(product, exportContext) {
 }
 
 /**
+ * Returns whether a variation master can contribute eligible variants.
+ * SFCC variants own searchability, while their master only needs to be online.
+ * @param {Object} master - Master product to inspect.
+ * @param {Object} exportContext - Export context.
+ * @returns {boolean} whether the master is eligible.
+ */
+function isMasterEligible(master, exportContext) {
+    if (empty(master)) {
+        return false;
+    }
+
+    if (!requiresOnlineAndSearchable(exportContext)) {
+        return true;
+    }
+
+    return getBooleanProductValue(master, 'online', 'isOnline');
+}
+
+/**
  * Returns whether a variant is storefront-eligible under the configured policy.
- * SFCC searchability is controlled by the presentation master, while each
- * sellable variant still needs to be online.
+ * Mastered variants must be online and searchable, and their master must be online.
  * @param {Object} variant - Variant to inspect.
  * @param {Object} master - Parent master product.
  * @param {Object} exportContext - Export context.
@@ -73,7 +91,8 @@ function isVariantEligible(variant, master, exportContext) {
     }
 
     return getBooleanProductValue(variant, 'online', 'isOnline')
-        && isProductEligible(master, exportContext);
+        && getBooleanProductValue(variant, 'searchable', 'isSearchable')
+        && isMasterEligible(master, exportContext);
 }
 
 /**
@@ -94,6 +113,7 @@ function getEligibleVariants(master, exportContext) {
 
 module.exports = {
     getEligibleVariants: getEligibleVariants,
+    isMasterEligible: isMasterEligible,
     isProductEligible: isProductEligible,
     isVariantEligible: isVariantEligible,
     requiresOnlineAndSearchable: requiresOnlineAndSearchable

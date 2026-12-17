@@ -140,9 +140,25 @@ function createProductEligibilityHelperStub() {
         return product.online === true && product.searchable === true;
     }
 
+    function isMasterEligible(master, exportContext) {
+        if (!master) {
+            return false;
+        }
+
+        if (!exportContext || exportContext.productEligibilityMode !== 'online_and_searchable') {
+            return true;
+        }
+
+        return master.online === true;
+    }
+
     function isVariantEligible(variant, master, exportContext) {
+        if (!master) {
+            return isProductEligible(variant, exportContext);
+        }
+
         return isProductEligible(variant, exportContext)
-            && (!master || isProductEligible(master, exportContext));
+            && isMasterEligible(master, exportContext);
     }
 
     return {
@@ -151,6 +167,7 @@ function createProductEligibilityHelperStub() {
                 return isVariantEligible(variant, master, exportContext);
             });
         },
+        isMasterEligible: isMasterEligible,
         isProductEligible: isProductEligible,
         isVariantEligible: isVariantEligible
     };
@@ -1688,7 +1705,8 @@ describe('productRequestGenerator', function () {
     it('exports only eligible master variants in product_only mode', function () {
         var masterProduct = createProduct({
             ID: 'MASTER-ELIGIBILITY',
-            master: true
+            master: true,
+            searchable: false
         });
         var eligibleVariant = createProduct({
             ID: 'ELIGIBLE-SKU',
@@ -1770,6 +1788,7 @@ describe('productRequestGenerator', function () {
         var offlineMaster = createProduct({
             ID: 'OFFLINE-MASTER',
             master: true,
+            online: false,
             searchable: false
         });
         var eligibleVariant = createProduct({
@@ -1850,6 +1869,7 @@ describe('productRequestGenerator', function () {
         var masterProduct = createProduct({
             ID: 'DESCRIPTOR-MASTER',
             master: true,
+            searchable: false,
             lastModified: new Date('2026-09-01T00:00:00.000Z')
         });
         var redSmall = createProduct({

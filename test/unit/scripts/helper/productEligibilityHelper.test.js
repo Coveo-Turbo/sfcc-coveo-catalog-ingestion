@@ -87,38 +87,39 @@ describe('productEligibilityHelper', function () {
         }, context));
     });
 
-    it('uses master searchability and variant online status for mastered variants', function () {
+    it('uses variant searchability and master online status for mastered variants', function () {
         var helper = createHelper();
         var context = {
             productEligibilityMode: 'online_and_searchable'
         };
-        var onlineVariant = {
-            ID: 'ONLINE',
+        var eligibleVariant = {
+            ID: 'ELIGIBLE',
             online: true,
-            searchable: false
+            searchable: true
         };
         var offlineVariant = {
             ID: 'OFFLINE',
             online: false,
             searchable: true
         };
-        var eligibleMaster = {
-            online: true,
-            searchable: true,
-            variants: createVariants([onlineVariant, offlineVariant])
-        };
-        var offlineMaster = {
-            online: false,
-            searchable: true
-        };
-        var nonSearchableMaster = {
+        var nonSearchableVariant = {
+            ID: 'NON_SEARCHABLE',
             online: true,
             searchable: false
         };
+        var eligibleMaster = {
+            online: true,
+            searchable: false,
+            variants: createVariants([eligibleVariant, offlineVariant, nonSearchableVariant])
+        };
+        var offlineMaster = {
+            online: false,
+            searchable: false
+        };
 
-        assert.deepEqual(helper.getEligibleVariants(eligibleMaster, context), [onlineVariant]);
-        assert.isFalse(helper.isVariantEligible(onlineVariant, offlineMaster, context));
-        assert.isFalse(helper.isVariantEligible(onlineVariant, nonSearchableMaster, context));
+        assert.isTrue(helper.isMasterEligible(eligibleMaster, context));
+        assert.deepEqual(helper.getEligibleVariants(eligibleMaster, context), [eligibleVariant]);
+        assert.isFalse(helper.isVariantEligible(eligibleVariant, offlineMaster, context));
     });
 
     it('requires variant searchability when no master is available', function () {
